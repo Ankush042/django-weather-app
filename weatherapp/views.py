@@ -1,37 +1,74 @@
+
 from django.shortcuts import render
 import requests
 import datetime
+import os
 from django.contrib import messages
+
 DEFAULT_BG = "https://images.pexels.com/photos/31809293/pexels-photo-31809293/free-photo-of-dramatic-storm-clouds-over-rural-landscape.jpeg?auto=compress&w=1600&h=900&dpr=1"
 
 
-
-
-# Create your views here.
 def home(request):
 
-    if 'city' in request.POST:
-        city=request.POST['city']
-    else:
-        city='kolkata'
-    url=f'https://api.openweathermap.org/data/2.5/weather?q={city}&appid=a2ec1211e2e33802e4af575c62d86e7d'
-    PARAMS={'units':'metric'}
+    city = request.POST.get('city', 'kolkata').strip() or 'kolkata'
+
+    # Get API key securely from environment variable
+    api_key = os.environ.get('OPENWEATHER_API_KEY')
+
+    day = datetime.date.today()
+
+    if not api_key:
+        messages.error(request, 'Weather API key is missing.')
+        return render(request, 'index.html', {
+            'description': 'Weather unavailable',
+            'icon': '01d',
+            'temp': '--',
+            'day': day,
+            'city': city,
+            'image_url': DEFAULT_BG,
+            'exception_occurred': True,
+        })
+
+    url = 'https://api.openweathermap.org/data/2.5/weather'
+
+    params = {
+        'q': city,
+        'appid': api_key,
+        'units': 'metric'
+    }
 
     try:
-        data =requests.get(url,PARAMS).json()
-        
-           
-        description =data['weather'][0]['description']
-        icon=data['weather'][0]['icon']
-        temp=data['main']['temp']
-            
-        day=datetime.date.today()
-            
-        return render(request,'index.html',{'description':description,'icon':icon,'temp':temp,'day':day ,'city':city,'image_url': DEFAULT_BG,'exception_ocured':False, })
-    except:
-        exception_occured=True
-        messages.error(request,'enter data is not available')
-        day=datetime.date.today()
+        response = requests.get(url, params=params, timeout=10)
+        response.raise_for_status()
 
-        return render(request,'index.html',{'description':'clear sky','icon':'01d','temp':'25','day':day ,'image_url': DEFAULT_BG,'city':'kolkata','exception_ocured':False })
-            
+        data = response.json()
+
+        description = data['weather'][0]['description']
+        icon = data['weather'][0]['icon']
+        temp = data['main']['temp']
+
+        return render(request, 'index.html', {
+            'description': description,
+            'icon': icon,
+            'temp': temp,
+            'day': day,
+            'city': city,
+            'image_url': DEFAULT_BG,
+            'exception_occurred': False,
+        })
+
+    except requests.RequestException:
+        messages.error(request, 'City information is not available.')
+
+    except (KeyError, IndexError, TypeError, ValueError):
+        messages.error(request, 'Unable to read weather information.')
+
+    return render(request, 'index.html', {
+        'description': 'Weather unavailable',
+        'icon': '01d',
+        'temp': '--',
+        'day': day,
+        'city': city,
+        'image_url': DEFAULT_BG,
+        'exception_occurred': True,
+    })
